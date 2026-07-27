@@ -565,10 +565,14 @@
         function formatValue(val) {
             if (val === undefined || val === null || String(val).trim() === '') return '';
             let str = String(val).trim();
-            try {
-                let num = parseFloat(str);
-                if (!isNaN(num) && Number.isInteger(num)) return String(num);
-            } catch(e) {}
+            // 只有"纯数字字符串"才走 number 转换路径（避免 123.0 这种）
+            // 含字母/中文/符号的不能 parseFloat，否则会从开头截断（如 "16-深蓝" -> "16"）
+            if (/^-?\d+(\.\d+)?$/.test(str)) {
+                try {
+                    let num = parseFloat(str);
+                    if (Number.isInteger(num)) return String(num);
+                } catch(e) {}
+            }
             return str;
         }
 
