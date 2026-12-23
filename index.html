@@ -74,16 +74,72 @@
             margin-bottom: 8px;
             color: var(--text);
         }
-        .header p {
-            color: #b7ff00;
-            font-size: 1.02em;
-            font-weight: 700;
-            text-shadow: 0 0 5px #a6ff00, 0 0 12px #a6ff00, 0 0 22px rgba(166,255,0,.8);
-            animation: neonPulse 1.15s ease-in-out infinite alternate;
+        .header .update-notice {
+            max-width: 720px;
+            margin: 14px auto 0;
+            padding: 14px 20px;
+            display: flex;
+            align-items: center;
+            gap: 13px;
+            text-align: left;
+            background: linear-gradient(100deg, #fff0e9 0%, #fff8f3 100%);
+            border: 1px solid #f4b5a7;
+            border-left: 5px solid #e64b35;
+            border-radius: 12px;
+            box-shadow: 0 5px 18px rgba(190, 61, 39, .10);
+            animation: noticeEnter .65s ease-out both;
         }
-        @keyframes neonPulse {
-            from { opacity: .72; text-shadow: 0 0 3px #a6ff00, 0 0 8px #a6ff00, 0 0 14px rgba(166,255,0,.55); }
-            to { opacity: 1; text-shadow: 0 0 7px #a6ff00, 0 0 17px #a6ff00, 0 0 30px rgba(166,255,0,.95); }
+        .update-notice .notice-icon {
+            width: 42px;
+            height: 42px;
+            flex: 0 0 42px;
+            display: grid;
+            place-items: center;
+            border-radius: 12px;
+            background: #e64b35;
+            color: #fff;
+            font-size: 21px;
+            box-shadow: 0 4px 10px rgba(230, 75, 53, .25);
+            animation: megaphoneBounce 1.8s ease-in-out infinite;
+        }
+        .update-notice .notice-copy { min-width: 0; }
+        .update-notice .notice-label {
+            display: block;
+            margin-bottom: 3px;
+            color: #c73522;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: .08em;
+        }
+        .update-notice .notice-title {
+            display: block;
+            color: #a92b1b;
+            font-size: clamp(16px, 2.2vw, 20px);
+            line-height: 1.35;
+            font-weight: 800;
+        }
+        .update-notice .notice-detail {
+            display: block;
+            margin-top: 3px;
+            color: #71372e;
+            font-size: 13px;
+            line-height: 1.45;
+            font-weight: 600;
+        }
+        @keyframes noticeEnter {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes megaphoneBounce {
+            0%, 70%, 100% { transform: translateY(0) rotate(0); }
+            78% { transform: translateY(-5px) rotate(-7deg); }
+            86% { transform: translateY(0) rotate(5deg); }
+            93% { transform: translateY(-2px) rotate(-3deg); }
+        }
+        @media (max-width: 600px) {
+            .header .update-notice { padding: 12px; gap: 10px; }
+            .update-notice .notice-icon { width: 36px; height: 36px; flex-basis: 36px; }
+            .update-notice .notice-detail { font-size: 12px; }
         }
 
         /* 卡片 */
@@ -390,7 +446,14 @@
         <div class="header">
             <div class="header-icon">📦</div>
             <h1>箱唛生成系统</h1>
-            <p>系统已更新，不需要手动拆箱单，直接上传跟单给你的箱单即可</p>
+            <div class="update-notice" role="status" aria-label="系统升级通知">
+                <div class="notice-icon" aria-hidden="true">📢</div>
+                <div class="notice-copy">
+                    <span class="notice-label">系统升级通知 · 新版已上线</span>
+                    <strong class="notice-title">无需手动拆分箱号！</strong>
+                    <span class="notice-detail">直接上传跟单发给你的原始装箱单即可</span>
+                </div>
+            </div>
         </div>
 
         <!-- 上传文件 -->
