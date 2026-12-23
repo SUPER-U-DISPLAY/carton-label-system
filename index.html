@@ -492,7 +492,16 @@ async function analyzeFiles(){
   const wb=XLSX.read(excelData,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]],raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:''}),hi=findHeader(raw);
   if(hi<0)throw Error('没有找到包含“箱号”和“货号/品名”的表头。');
   const h=raw[hi],sub=raw[hi+1]||[],map={};
-  h.forEach((v,i)=>{const x=norm(v);for(const k of canonical)if((aliases[k]||[]).some(a=>x===norm(a)||x.includes(norm(a))))map[k]=i});
+  h.forEach((v,i)=>{const x=norm(v);
+   for(const k of canonical){
+    let matched=(aliases[k]||[]).some(a=>x===norm(a));
+    if(!matched && k==='品名') matched=/description/.test(x)&&!/english/.test(x);
+    if(!matched && k==='英文品名') matched=/description/.test(x)&&/english/.test(x);
+    if(!matched && k==='每箱毛重') matched=/gross weight/.test(x)&&!/total/.test(x);
+    if(!matched && k==='总毛重') matched=/total gross weight/.test(x);
+    if(matched)map[k]=i;
+   }
+  });
   sub.forEach((v,i)=>{const x=norm(v);if(['l','length','长'].includes(x))map['长']=i;if(['w','width','宽'].includes(x))map['宽']=i;if(['h','height','高'].includes(x))map['高']=i});
   if(map['箱号']===undefined||map['品名']===undefined)throw Error('无法确定箱号或品名列。');
   const get=(row,k)=>map[k]===undefined?'':row[map[k]];
