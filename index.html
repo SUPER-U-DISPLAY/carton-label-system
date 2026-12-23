@@ -491,22 +491,30 @@ async function analyzeFiles(){
  try{
   const wb=XLSX.read(excelData,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]],raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:''}),hi=findHeader(raw);
   if(hi<0)throw Error('没有找到包含“箱号”和“货号/品名”的表头。');
-  const h=raw[hi],sub=raw[hi+2]||raw[hi+1]||[],map={};
-  h.forEach((v,i)=>{const x=norm(v);
+  const h=raw[hi],sub=raw[hi+1]||[],sub2=raw[hi+2]||[],map={};
+  // Combine English, Chinese and dimension header rows by column.
+  const width=Math.max(h.length,sub.length,sub2.length);
+  for(let i=0;i<width;i++){
+   const x=norm([h[i],sub[i],sub2[i]].filter(Boolean).join(' '));
    for(const k of canonical){
-    let matched=(aliases[k]||[]).some(a=>x===norm(a));
-    if(!matched && k==='品名') matched=/description/.test(x)&&!/english/.test(x);
-    if(!matched && k==='英文品名') matched=/description/.test(x)&&/english/.test(x);
-    if(!matched && k==='每箱毛重') matched=/gross weight/.test(x)&&!/total/.test(x);
-    if(!matched && k==='总毛重') matched=/total gross weight/.test(x);
+    let matched=(aliases[k]||[]).some(a=>x===norm(a)||x.includes(norm(a)));
+    if(k==='品名')matched=matched||(/description/.test(x)&&/chinese|中文/.test(x));
+    if(k==='英文品名')matched=matched||(/description/.test(x)&&/english/.test(x));
+    if(k==='每箱毛重')matched=matched||(/gross weight/.test(x)&&!/total/.test(x));
+    if(k==='总毛重')matched=matched||/total gross weight/.test(x);
     if(matched)map[k]=i;
    }
-  });
-  sub.forEach((v,i)=>{const x=norm(v);if(['l','length','长'].includes(x))map['长']=i;if(['w','width','宽'].includes(x))map['宽']=i;if(['h','height','高'].includes(x))map['高']=i});
+   const d=norm(sub2[i]||sub[i]||'');
+   if(['l','length','长'].includes(d))map['长']=i;
+   if(['w','width','宽'].includes(d))map['宽']=i;
+   if(['h','height','高'].includes(d))map['高']=i;
+  }
   if(map['箱号']===undefined||map['品名']===undefined)throw Error('无法确定箱号或品名列。');
   const get=(row,k)=>map[k]===undefined?'':row[map[k]];
   excelColumns=canonical.slice();excelRows=[];warnings=[];const seen=new Set();let sourceRows=0;
-  for(let ri=hi+1;ri<raw.length;ri++){
+  let dataStart=hi+1;
+  while(dataStart<Math.min(raw.length,hi+4) && (raw[dataStart]||[]).some(v=>['箱号','品名','包装规格','l','w','h'].includes(norm(v)))) dataStart++;
+  for(let ri=dataStart;ri<raw.length;ri++){
    const row=raw[ri];if(!row.some(v=>val(v)))continue;const box=get(row,'箱号'),desc=get(row,'品名');
    if(['l','w','h','length','width','height'].includes(norm(box))||!val(box)||!val(desc))continue;
    const parsed=parseCartons(box);if(parsed.error){warnings.push('Excel第'+(ri+1)+'行：'+parsed.error);continue}
