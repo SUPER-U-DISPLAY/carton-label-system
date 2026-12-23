@@ -75,9 +75,15 @@
             color: var(--text);
         }
         .header p {
-            color: var(--text-muted);
+            color: #b7ff00;
             font-size: 1.02em;
-            font-weight: 400;
+            font-weight: 700;
+            text-shadow: 0 0 5px #a6ff00, 0 0 12px #a6ff00, 0 0 22px rgba(166,255,0,.8);
+            animation: neonPulse 1.15s ease-in-out infinite alternate;
+        }
+        @keyframes neonPulse {
+            from { opacity: .72; text-shadow: 0 0 3px #a6ff00, 0 0 8px #a6ff00, 0 0 14px rgba(166,255,0,.55); }
+            to { opacity: 1; text-shadow: 0 0 7px #a6ff00, 0 0 17px #a6ff00, 0 0 30px rgba(166,255,0,.95); }
         }
 
         /* 卡片 */
@@ -384,7 +390,7 @@
         <div class="header">
             <div class="header-icon">📦</div>
             <h1>箱唛生成系统</h1>
-            <p>上传原始装箱单和Word模板，自动识别、拆分并生成箱唛</p>
+            <p>系统已更新，不需要手动拆箱单，直接上传跟单给你的箱单即可</p>
         </div>
 
         <!-- 上传文件 -->
@@ -516,7 +522,8 @@ async function analyzeFiles(){
   while(dataStart<Math.min(raw.length,hi+4) && (raw[dataStart]||[]).some(v=>['箱号','品名','包装规格','l','w','h'].includes(norm(v)))) dataStart++;
   for(let ri=dataStart;ri<raw.length;ri++){
    const row=raw[ri];if(!row.some(v=>val(v)))continue;const box=get(row,'箱号'),desc=get(row,'品名');
-   if(['l','w','h','length','width','height'].includes(norm(box))||!val(box)||!val(desc))continue;
+   const boxText=norm(box);
+   if(['箱号','ctn no.','ctn no','carton no','carton no.','carton number','l','w','h','length','width','height'].includes(boxText)||!val(box)||!val(desc))continue;
    const parsed=parseCartons(box);if(parsed.error){warnings.push('Excel第'+(ri+1)+'行：'+parsed.error);continue}
    sourceRows++;const expected=Number(get(row,'包装数量'));if(expected>0&&expected!==parsed.ids.length)warnings.push('Excel第'+(ri+1)+'行：识别为'+parsed.ids.length+'箱，但包装数量为'+expected+'箱');
    parsed.ids.forEach(id=>{if(seen.has(id))warnings.push('重复箱号：'+id);seen.add(id);const out=canonical.map(k=>get(row,k));out[3]=id;out[7]=1;excelRows.push(out)})
@@ -531,7 +538,19 @@ async function analyzeFiles(){
   showStatus('analyzeStatus','success','识别完成：原始产品行 '+sourceRows+' 行，拆分后 '+excelRows.length+' 箱；已排除抬头、辅助表头及汇总行。')
  }catch(e){showStatus('analyzeStatus','error','识别失败：'+e.message);console.error(e)}
 }
-function replaceVars(xml,row,mapping){for(const [name,col] of Object.entries(mapping)){const i=excelColumns.indexOf(col),v=i>=0?formatValue(row[i]):'',safe=v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');const p=new RegExp('【((?:<[^>]+>)*)'+name+'((?:<[^>]+>)*)】','g');xml=xml.replace(p,safe)}return xml}
+function replaceVars(xml,row,mapping){
+ const bIndex=excelColumns.indexOf(mapping.B||'品名'),bValue=bIndex>=0?formatValue(row[bIndex]):'';
+ // Long item names shrink only the blue B-variable run to prevent covering the handling icons.
+ if(bValue.length>34){
+  const runPattern=/<w:r>(?:(?!<\\/w:r>)[\\s\\S])*?【B】(?:(?!<\\/w:r>)[\\s\\S])*?<\\/w:r>/g;
+  xml=xml.replace(runPattern,run=>run.replace(/(<w:sz(?:Cs)? w:val=")\\d+("\\/>)/g,'$1 32$2').replace(/(<w:sz(?:Cs)? w:val=")\\s+(\\d+)("\\/>)/g,'$1$2$3'));
+ }
+ for(const [name,col] of Object.entries(mapping)){
+  const i=excelColumns.indexOf(col),v=i>=0?formatValue(row[i]):'',safe=v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const p=new RegExp('【((?:<[^>]+>)*)'+name+'((?:<[^>]+>)*)】','g');xml=xml.replace(p,safe)
+ }
+ return xml
+}
 async function generate(mode){
  const mapping={};document.querySelectorAll('.mapping-select').forEach(s=>{if(s.value)mapping[s.dataset.var]=s.value});
  const missing=variables.filter(v=>!mapping[v]);if(missing.length){showStatus('generateStatus','error','请为以下模板变量选择Excel字段：'+missing.join('、'));return}
