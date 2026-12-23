@@ -540,16 +540,24 @@ async function analyzeFiles(){
 }
 function replaceVars(xml,row,mapping){
  const bIndex=excelColumns.indexOf(mapping.B||'品名'),bValue=bIndex>=0?formatValue(row[bIndex]):'';
- // Long item names shrink only the blue B-variable run to prevent covering the handling icons.
+ // Reduce the font only in the Word run containing the B placeholder when the item name is long.
  if(bValue.length>34){
-  const runPattern=/<w:r>(?:(?!<\\/w:r>)[\\s\\S])*?【B】(?:(?!<\\/w:r>)[\\s\\S])*?<\\/w:r>/g;
-  xml=xml.replace(runPattern,run=>run.replace(/(<w:sz(?:Cs)? w:val=")\\d+("\\/>)/g,'$1 32$2').replace(/(<w:sz(?:Cs)? w:val=")\\s+(\\d+)("\\/>)/g,'$1$2$3'));
+  const token='【B】',pos=xml.indexOf(token);
+  if(pos>=0){
+   const start=xml.lastIndexOf('<w:r>',pos),close=xml.indexOf('</w:r>',pos);
+   if(start>=0&&close>=0){
+    const end=close+6;
+    let run=xml.slice(start,end);
+    run=run.replace(/w:val="48"/g,'w:val="32"').replace(/w:val="44"/g,'w:val="32"');
+    xml=xml.slice(0,start)+run+xml.slice(end);
+   }
+  }
  }
  for(const [name,col] of Object.entries(mapping)){
   const i=excelColumns.indexOf(col),v=i>=0?formatValue(row[i]):'',safe=v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  const p=new RegExp('【((?:<[^>]+>)*)'+name+'((?:<[^>]+>)*)】','g');xml=xml.replace(p,safe)
+  const p=new RegExp('【((?:<[^>]+>)*)'+name+'((?:<[^>]+>)*)】','g');xml=xml.replace(p,safe);
  }
- return xml
+ return xml;
 }
 async function generate(mode){
  const mapping={};document.querySelectorAll('.mapping-select').forEach(s=>{if(s.value)mapping[s.dataset.var]=s.value});
