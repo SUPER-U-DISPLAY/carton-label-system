@@ -87,7 +87,24 @@
             border-left: 5px solid #e64b35;
             border-radius: 12px;
             box-shadow: 0 5px 18px rgba(190, 61, 39, .10);
+            position: relative;
             animation: noticeEnter .65s ease-out both;
+        }
+        .update-notice::after {
+            content: "";
+            position: absolute;
+            inset: -3px;
+            border: 2px solid #e64b35;
+            border-radius: 14px;
+            pointer-events: none;
+            animation: noticeFrameShake .32s linear infinite;
+        }
+        @keyframes noticeFrameShake {
+            0%, 100% { transform: translate(0, 0) rotate(0); }
+            20% { transform: translate(-1.5px, .5px) rotate(-.18deg); }
+            40% { transform: translate(1.5px, -.5px) rotate(.18deg); }
+            60% { transform: translate(-1px, -.5px) rotate(-.12deg); }
+            80% { transform: translate(1px, .5px) rotate(.12deg); }
         }
         .update-notice .notice-icon {
             width: 42px;
