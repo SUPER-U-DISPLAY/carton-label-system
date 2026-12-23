@@ -370,6 +370,7 @@
             color: var(--accent);
         }
 
+        .preview-wrap{margin:22px 0;border:1px solid var(--border);border-radius:12px;overflow:hidden}.preview-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;background:var(--bg);font-size:13px;font-weight:600}.preview-scroll{max-height:420px;overflow:auto}.preview-table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}.preview-table th{position:sticky;top:0;background:#f4f3ee;z-index:1;text-align:left;color:var(--text-muted);padding:10px;border-bottom:1px solid var(--border)}.preview-table td{padding:7px 9px;border-bottom:1px solid var(--border)}.preview-table input{width:100%;min-width:65px;border:1px solid transparent;background:transparent;padding:5px;border-radius:5px;font:inherit;color:var(--text)}.preview-table input:focus{outline:none;border-color:var(--accent);background:white}.preview-table .wide{min-width:190px}.warning-list{padding:12px 16px;background:#fff8e8;color:#8a5a00;font-size:12px;line-height:1.7}.preview-note{padding:10px 16px;color:var(--text-muted);font-size:11px}.small-stat{font-size:12px;color:var(--text-muted);font-weight:400}
         @media (max-width: 600px) {
             .upload-grid, .btn-row, .result-grid {
                 grid-template-columns: 1fr;
@@ -383,7 +384,7 @@
         <div class="header">
             <div class="header-icon">📦</div>
             <h1>箱唛生成系统</h1>
-            <p>上传Excel数据和Word模板，自动生成批量箱唛文档</p>
+            <p>上传原始装箱单和Word模板，自动识别、拆分并生成箱唛</p>
         </div>
 
         <!-- 上传文件 -->
@@ -411,7 +412,7 @@
 
         <!-- 分析结果 & 生成 -->
         <div class="card result-card" id="resultCard">
-            <div class="card-title">第二步 · 配置并生成</div>
+            <div class="card-title">第二步 · 自动识别结果与生成</div>
 
             <div class="result-grid">
                 <div class="result-item">
@@ -428,7 +429,7 @@
                 </div>
             </div>
 
-            <div class="var-list" id="varList"></div>
+            <div class="preview-wrap" id="previewWrap" style="display:none"><div class="preview-head"><span>自动拆分预览 <span class="small-stat" id="previewSub"></span></span><span class="small-stat">可直接点击修改</span></div><div class="preview-scroll"><table class="preview-table"><thead><tr><th>货号</th><th>品名</th><th>箱号</th><th>尺寸(mm)</th><th>每箱数量</th><th>每箱毛重</th></tr></thead><tbody id="previewBody"></tbody></table></div><div id="warningList"></div><div class="preview-note">预览仅显示常用字段；模板映射可使用完整识别字段。修改后生成的箱唛将采用修改后的数据。</div></div><div class="var-list" id="varList"></div>
 
             <div class="mapping-section" id="mappingSection">
                 <div class="mapping-title">变量映射</div>
@@ -452,233 +453,81 @@
             <div class="tips-title">使用说明</div>
             <ul>
                 <li>Word模板中的变量格式为【变量名】，例如：【A】【B】【C】，箱唛模板云盘地址：Z:\业务部\箱唛模板</li>
-                <li>Excel表头列名与变量名相同时会自动匹配，试用前请删除Excel表的眉头图片，公司抬头，请确保无合并单元格</li>
-                <li>Excel表头中，需要确保每一个箱号为单独一行，需要自行拆分箱号</li>
+                <li>无需删除公司抬头、合并单元格或手动拆分箱号，系统会自动识别并整理</li>
+                <li>系统无法确定的箱号或字段会提示你检查，确认后再生成箱唛</li>
                 <li>使用中遇到问题，请反馈给Jay</li>
             </ul>
         </div>
     </div>
 
     <script>
-        // 全局状态
-        let excelData = null;
-        let templateData = null;
-        let variables = [];
-        let excelColumns = [];
-        let excelRows = [];
-
-        // 文件上传处理
-        document.getElementById('excelInput').addEventListener('change', function(e) {
-            const file = e.target.files[0];
-            if (file) {
-                document.getElementById('excelName').textContent = '✅ ' + file.name;
-                document.getElementById('excelName').style.display = 'block';
-                document.getElementById('excelBox').classList.add('has-file');
-                const reader = new FileReader();
-                reader.onload = function(ev) { excelData = new Uint8Array(ev.target.result); };
-                reader.readAsArrayBuffer(file);
-            }
-        });
-
-        document.getElementById('templateInput').addEventListener('change', function(e) {
-            const file = e.target.files[0];
-            if (file) {
-                document.getElementById('templateName').textContent = '✅ ' + file.name;
-                document.getElementById('templateName').style.display = 'block';
-                document.getElementById('templateBox').classList.add('has-file');
-                const reader = new FileReader();
-                reader.onload = function(ev) { templateData = new Uint8Array(ev.target.result); };
-                reader.readAsArrayBuffer(file);
-            }
-        });
-
-        // 分析文件
-        async function analyzeFiles() {
-            if (!excelData || !templateData) {
-                showStatus('analyzeStatus', 'error', '请同时上传Excel和Word模板文件');
-                return;
-            }
-
-            showStatus('analyzeStatus', 'loading', '正在分析文件...');
-
-            try {
-                // 读取Excel
-                const wb = XLSX.read(excelData, { type: 'array' });
-                const ws = wb.Sheets[wb.SheetNames[0]];
-                const jsonData = XLSX.utils.sheet_to_json(ws, { header: 1 });
-                excelColumns = jsonData[0].map(c => String(c).trim().replace(/\n/g, ' '));
-                excelRows = jsonData.slice(1).filter(row => row.some(cell => cell !== undefined && cell !== ''));
-
-                // 读取Word模板中的变量
-                const zip = await JSZip.loadAsync(templateData);
-                const docXml = await zip.file('word/document.xml').async('string');
-                
-                // 提取所有<w:t>标签内容并拼接（处理Word拆分变量的问题）
-                const textContents = docXml.match(/<w:t[^>]*>([^<]*)<\/w:t>/g);
-                const fullText = textContents ? textContents.map(t => t.replace(/<[^>]+>/g, '')).join('') : '';
-                
-                // 匹配变量
-                const varMatches = fullText.match(/【[A-Za-z0-9_]+】/g);
-                variables = varMatches ? [...new Set(varMatches.map(v => v.replace(/【|】/g, '')))] : [];
-
-                // 更新UI
-                document.getElementById('varCount').textContent = variables.length;
-                document.getElementById('colCount').textContent = excelColumns.length;
-                document.getElementById('rowCount').textContent = excelRows.length;
-
-                // 变量标签
-                const varList = document.getElementById('varList');
-                varList.innerHTML = variables.map(v => `<span class="var-tag">【${v}】</span>`).join('');
-
-                // 映射下拉框
-                const mappingRows = document.getElementById('mappingRows');
-                mappingRows.innerHTML = variables.map(v => {
-                    const options = excelColumns.map(c =>
-                        `<option value="${c}" ${c === v ? 'selected' : ''}>${c}</option>`
-                    ).join('');
-                    return `
-                        <div class="mapping-row">
-                            <div class="mapping-var">【${v}】</div>
-                            <div class="mapping-arrow">→</div>
-                            <select class="mapping-select" data-var="${v}">
-                                <option value="">-- 选择Excel列 --</option>
-                                ${options}
-                            </select>
-                        </div>
-                    `;
-                }).join('');
-
-                // 显示结果卡片
-                document.getElementById('resultCard').classList.add('show');
-                document.getElementById('btnMerged').disabled = false;
-                document.getElementById('btnZip').disabled = false;
-
-                showStatus('analyzeStatus', 'success', `分析完成！发现 ${variables.length} 个变量，${excelRows.length} 行数据`);
-
-            } catch (err) {
-                showStatus('analyzeStatus', 'error', '分析失败: ' + err.message);
-                console.error(err);
-            }
-        }
-
-        // 格式化Excel值
-        function formatValue(val) {
-            if (val === undefined || val === null || String(val).trim() === '') return '';
-            let str = String(val).trim();
-            // 只有"纯数字字符串"才走 number 转换路径（避免 123.0 这种）
-            // 含字母/中文/符号的不能 parseFloat，否则会从开头截断（如 "16-深蓝" -> "16"）
-            if (/^-?\d+(\.\d+)?$/.test(str)) {
-                try {
-                    let num = parseFloat(str);
-                    if (Number.isInteger(num)) return String(num);
-                } catch(e) {}
-            }
-            return str;
-        }
-
-        // 替换XML中的变量
-        function replaceVars(xmlStr, rowData, mapping) {
-            for (const [varName, colName] of Object.entries(mapping)) {
-                const colIdx = excelColumns.indexOf(colName);
-                const value = colIdx >= 0 ? formatValue(rowData[colIdx]) : '';
-                
-                // 处理Word中变量被XML标签拆分的情况
-                const pattern = new RegExp(
-                    `【((?:<[^>]+>)*)${varName}((?:<[^>]+>)*)】`,
-                    'g'
-                );
-                xmlStr = xmlStr.replace(pattern, `${value}`);
-            }
-            return xmlStr;
-        }
-
-        // 生成文档
-        async function generate(mode) {
-            const selects = document.querySelectorAll('.mapping-select');
-            const mapping = {};
-            selects.forEach(sel => {
-                if (sel.value) mapping[sel.dataset.var] = sel.value;
-            });
-
-            if (Object.keys(mapping).length < variables.length) {
-                const unmapped = variables.filter(v => !mapping[v]);
-                showStatus('generateStatus', 'error', `请为以下变量选择Excel列: ${unmapped.join(', ')}`);
-                return;
-            }
-
-            showStatus('generateStatus', 'loading', '正在生成文档...');
-
-            try {
-                const zip = await JSZip.loadAsync(templateData);
-                const docXml = await zip.file('word/document.xml').async('string');
-
-                const bodyMatch = docXml.match(/(<w:body>)([\s\S]*?)(<\/w:body>)/);
-                if (!bodyMatch) throw new Error('无法解析Word文档结构');
-
-                const bodyOpen = bodyMatch[1];
-                const bodyContent = bodyMatch[2];
-                const bodyClose = bodyMatch[3];
-                const pageBreak = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
-
-                if (mode === 'merged') {
-                    let allPages = [];
-                    for (let i = 0; i < excelRows.length; i++) {
-                        let pageXml = replaceVars(bodyContent, excelRows[i], mapping);
-                        allPages.push(pageXml);
-                        if (i < excelRows.length - 1) allPages.push(pageBreak);
-                    }
-                    const newDocXml = docXml.replace(
-                        bodyOpen + bodyContent + bodyClose,
-                        bodyOpen + allPages.join('') + bodyClose
-                    );
-                    zip.file('word/document.xml', newDocXml);
-
-                    const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-                    downloadBlob(blob, '箱唛_合并.docx');
-                    showStatus('generateStatus', 'success', `✅ 成功生成 ${excelRows.length} 页箱唛文档！`);
-
-                } else {
-                    const outputZip = new JSZip();
-                    for (let i = 0; i < excelRows.length; i++) {
-                        let newDocXml = replaceVars(docXml, excelRows[i], mapping);
-                        const pageZip = await JSZip.loadAsync(templateData);
-                        pageZip.file('word/document.xml', newDocXml);
-                        const pageBlob = await pageZip.generateAsync({ type: 'uint8array' });
-                        outputZip.file(`箱唛_${i + 1}.docx`, pageBlob);
-                    }
-                    const zipBlob = await outputZip.generateAsync({ type: 'blob' });
-                    downloadBlob(zipBlob, '箱唛_全部.zip');
-                    showStatus('generateStatus', 'success', `✅ 成功生成 ${excelRows.length} 个箱唛文档！`);
-                }
-
-            } catch (err) {
-                showStatus('generateStatus', 'error', '生成失败: ' + err.message);
-                console.error(err);
-            }
-        }
-
-        // 下载文件
-        function downloadBlob(blob, filename) {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-        }
-
-        // 显示状态
-        function showStatus(elementId, type, message) {
-            const el = document.getElementById(elementId);
-            el.className = 'status show ' + type;
-            if (type === 'loading') {
-                el.innerHTML = `<div class="spinner"></div>${message}`;
-            } else {
-                el.innerHTML = message;
-            }
-        }
+let excelData=null,templateData=null,variables=[],excelColumns=[],excelRows=[],warnings=[];
+const canonical=['货号','品名','英文品名','箱号','长','宽','高','包装数量','每箱数量','货物总数','每箱体积','合计方数','每箱毛重','总毛重','箱内配件备注'];
+const aliases={
+'货号':['货号','item no','item no.','item number'],'品名':['品名','description','description chinese','中文品名'],'英文品名':['英文品名','description english','english description'],'箱号':['箱号','ctn no','ctn no.','carton no','carton number'],'长':['长','l','length'],'宽':['宽','w','width'],'高':['高','h','height'],'包装数量':['包装数量（箱）','包装数量','package qty','package qty. (ctn)','cartons'],'每箱数量':['箱内数量（件）','箱内数量','qty packed per (pcs/ctn)','qty per carton'],'货物总数':['货物总数（件）','货物总数','order qty.(pcs)','order qty'],'每箱体积':['每箱体积','measurement (cbm/ctn)','cbm/ctn'],'合计方数':['合计方数','measurement(total cbm)','total cbm'],'每箱毛重':['毛重 （kgs/ctn）','毛重 (kgs/ctn)','gross weight','gross weight/ctn'],'总毛重':['总毛重 （kgs/ctn）','总毛重','total gross weight'],'箱内配件备注':['箱内配件备注','items contained in ctn','items contained in carton','remarks']};
+function val(v){return v===undefined||v===null?'':String(v).trim()}
+function norm(v){return val(v).replace(/\s+/g,' ').toLowerCase()}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function formatValue(v){let s=val(v);if(/^-?\d+(\.\d+)?$/.test(s)&&Number.isInteger(Number(s)))return String(Number(s));return s}
+document.getElementById('excelInput').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;document.getElementById('excelName').textContent='✅ '+f.name;document.getElementById('excelName').style.display='block';document.getElementById('excelBox').classList.add('has-file');const rd=new FileReader();rd.onload=x=>excelData=new Uint8Array(x.target.result);rd.readAsArrayBuffer(f)});
+document.getElementById('templateInput').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;document.getElementById('templateName').textContent='✅ '+f.name;document.getElementById('templateName').style.display='block';document.getElementById('templateBox').classList.add('has-file');const rd=new FileReader();rd.onload=x=>templateData=new Uint8Array(x.target.result);rd.readAsArrayBuffer(f)});
+function findHeader(rows){for(let i=0;i<Math.min(rows.length,30);i++){const a=rows[i].map(norm);if(a.some(x=>/箱号|ctn no|carton no/.test(x))&&a.some(x=>/货号|item no|item number|品名|description/.test(x)))return i}return -1}
+function parseCartons(v){
+ const s=val(v).replace(/[，、；;]/g,',').replace(/[–—]/g,'-').replace(/\s+/g,'');if(!s)return {ids:[],error:'箱号为空'};
+ const ids=[];for(const p of s.split(',').filter(Boolean)){const m=p.match(/^([A-Za-z]*)(\d+)(?:--|-)([A-Za-z]*)(\d+)$/);if(m){const pre=m[1],endpre=m[3]||pre,a=+m[2],b=+m[4];if(pre!==endpre||b<a||b-a>999)return {ids:[],error:'无法识别连续箱号：'+p};for(let n=a;n<=b;n++)ids.push(pre+n)}else if(/^[A-Za-z]*\d+$/.test(p))ids.push(p);else return {ids:[],error:'无法识别箱号格式：'+p}}
+ return {ids,error:null}
+}
+function renderPreview(){
+ const body=document.getElementById('previewBody');
+ body.innerHTML=excelRows.map((r,i)=>'<tr><td>'+esc(r[0])+'</td><td><input class="wide" data-row="'+i+'" data-col="1" value="'+esc(r[1])+'"></td><td><input data-row="'+i+'" data-col="3" value="'+esc(r[3])+'"></td><td>'+esc([r[4],r[5],r[6]].map(formatValue).join(' × '))+'</td><td><input data-row="'+i+'" data-col="8" value="'+esc(r[8])+'"></td><td><input data-row="'+i+'" data-col="12" value="'+esc(r[12])+'"></td></tr>').join('');
+ body.querySelectorAll('input').forEach(el=>el.addEventListener('change',()=>excelRows[+el.dataset.row][+el.dataset.col]=el.value));
+ document.getElementById('previewSub').textContent='（'+excelRows.length+'箱）';
+ document.getElementById('warningList').innerHTML=warnings.length?'<div class="warning-list"><b>需要检查：</b><br>'+warnings.map(esc).join('<br>')+'</div>':'';
+ document.getElementById('previewWrap').style.display='block'
+}
+async function analyzeFiles(){
+ if(!excelData||!templateData){showStatus('analyzeStatus','error','请同时上传Excel和Word模板文件');return}
+ showStatus('analyzeStatus','loading','正在识别装箱单和Word模板...');
+ try{
+  const wb=XLSX.read(excelData,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]],raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:''}),hi=findHeader(raw);
+  if(hi<0)throw Error('没有找到包含“箱号”和“货号/品名”的表头。');
+  const h=raw[hi],sub=raw[hi+1]||[],map={};
+  h.forEach((v,i)=>{const x=norm(v);for(const k of canonical)if((aliases[k]||[]).some(a=>x===norm(a)||x.includes(norm(a))))map[k]=i});
+  sub.forEach((v,i)=>{const x=norm(v);if(['l','length','长'].includes(x))map['长']=i;if(['w','width','宽'].includes(x))map['宽']=i;if(['h','height','高'].includes(x))map['高']=i});
+  if(map['箱号']===undefined||map['品名']===undefined)throw Error('无法确定箱号或品名列。');
+  const get=(row,k)=>map[k]===undefined?'':row[map[k]];
+  excelColumns=canonical.slice();excelRows=[];warnings=[];const seen=new Set();let sourceRows=0;
+  for(let ri=hi+1;ri<raw.length;ri++){
+   const row=raw[ri];if(!row.some(v=>val(v)))continue;const box=get(row,'箱号'),desc=get(row,'品名');
+   if(['l','w','h','length','width','height'].includes(norm(box))||!val(box)||!val(desc))continue;
+   const parsed=parseCartons(box);if(parsed.error){warnings.push('Excel第'+(ri+1)+'行：'+parsed.error);continue}
+   sourceRows++;const expected=Number(get(row,'包装数量'));if(expected>0&&expected!==parsed.ids.length)warnings.push('Excel第'+(ri+1)+'行：识别为'+parsed.ids.length+'箱，但包装数量为'+expected+'箱');
+   parsed.ids.forEach(id=>{if(seen.has(id))warnings.push('重复箱号：'+id);seen.add(id);const out=canonical.map(k=>get(row,k));out[3]=id;out[7]=1;excelRows.push(out)})
+  }
+  if(!excelRows.length)throw Error('没有找到有效箱号数据。');
+  const z=await JSZip.loadAsync(templateData),doc=await z.file('word/document.xml').async('string'),ts=doc.match(/<w:t[^>]*>([\s\S]*?)<\/w:t>/g)||[],full=ts.map(t=>t.replace(/<[^>]+>/g,'')).join(''),matches=full.match(/【[A-Za-z0-9_]+】/g);variables=matches?[...new Set(matches.map(x=>x.slice(1,-1)))]:[];
+  document.getElementById('varCount').textContent=variables.length;document.getElementById('colCount').textContent=canonical.length;document.getElementById('rowCount').textContent=excelRows.length;
+  document.getElementById('varList').innerHTML=variables.map(v=>'<span class="var-tag">【'+esc(v)+'】</span>').join('');
+  document.getElementById('mappingRows').innerHTML=variables.map(v=>'<div class="mapping-row"><div class="mapping-var">【'+esc(v)+'】</div><div class="mapping-arrow">→</div><select class="mapping-select" data-var="'+esc(v)+'"><option value="">-- 选择Excel字段 --</option>'+excelColumns.map(c=>'<option value="'+esc(c)+'" '+(norm(c)===norm(v)?'selected':'')+'>'+esc(c)+'</option>').join('')+'</select></div>').join('');
+  renderPreview();document.getElementById('resultCard').classList.add('show');document.getElementById('btnMerged').disabled=false;document.getElementById('btnZip').disabled=false;
+  showStatus('analyzeStatus','success','识别完成：原始产品行 '+sourceRows+' 行，拆分后 '+excelRows.length+' 箱；已排除抬头、辅助表头及汇总行。')
+ }catch(e){showStatus('analyzeStatus','error','识别失败：'+e.message);console.error(e)}
+}
+function replaceVars(xml,row,mapping){for(const [name,col] of Object.entries(mapping)){const i=excelColumns.indexOf(col),v=i>=0?formatValue(row[i]):'',safe=v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');const p=new RegExp('【((?:<[^>]+>)*)'+name+'((?:<[^>]+>)*)】','g');xml=xml.replace(p,safe)}return xml}
+async function generate(mode){
+ const mapping={};document.querySelectorAll('.mapping-select').forEach(s=>{if(s.value)mapping[s.dataset.var]=s.value});
+ const missing=variables.filter(v=>!mapping[v]);if(missing.length){showStatus('generateStatus','error','请为以下模板变量选择Excel字段：'+missing.join('、'));return}
+ if(warnings.length&&!confirm('仍有'+warnings.length+'项异常未处理，确定继续生成吗？'))return;
+ showStatus('generateStatus','loading','正在生成箱唛...');
+ try{
+  const original=await JSZip.loadAsync(templateData),doc=await original.file('word/document.xml').async('string'),bm=doc.match(/(<w:body>)([\s\S]*?)(<\/w:body>)/);if(!bm)throw Error('无法解析Word文档结构');
+  if(mode==='merged'){const pages=excelRows.map(r=>replaceVars(bm[2],r,mapping)),newDoc=doc.replace(bm[0],bm[1]+pages.join('<w:p><w:r><w:br w:type="page"/></w:r></w:p>')+bm[3]);original.file('word/document.xml',newDoc);const blob=await original.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});downloadBlob(blob,'箱唛_合并.docx')}
+  else{const out=new JSZip();for(let i=0;i<excelRows.length;i++){const page=await JSZip.loadAsync(templateData),xml=replaceVars(doc,excelRows[i],mapping);page.file('word/document.xml',xml);out.file('箱唛_'+String(i+1).padStart(3,'0')+'_'+formatValue(excelRows[i][3])+'.docx',await page.generateAsync({type:'uint8array'}))}downloadBlob(await out.generateAsync({type:'blob'}),'箱唛_全部.zip')}
+  showStatus('generateStatus','success','成功生成 '+excelRows.length+' 张独立箱唛。')
+ }catch(e){showStatus('generateStatus','error','生成失败：'+e.message);console.error(e)}
+}
+function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(()=>URL.revokeObjectURL(url),1000)}
+function showStatus(id,type,msg){const el=document.getElementById(id);el.className='status show '+type;el.innerHTML=type==='loading'?'<div class="spinner"></div>'+msg:msg}
     </script>
 </body>
 </html>
