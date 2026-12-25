@@ -585,7 +585,7 @@ async function analyzeFiles(){
    for(const k of canonical){
     let matched=(aliases[k]||[]).some(a=>x===norm(a)||x.includes(norm(a)));
     // Distinguish Chinese and English Description columns.
-    if(k==='品名')matched=/品名|中文品名/.test(x)||(/description/.test(x)&&/(chinese|中文)/.test(x)&&!/english/.test(x));
+    if(k==='品名')matched=(/品名/.test(x)&&!/英文品名/.test(x))||(/description/.test(x)&&/(chinese|中文)/.test(x)&&!/english/.test(x));
     if(k==='英文品名')matched=/英文品名/.test(x)||(/description/.test(x)&&/english/.test(x));
     if(k==='每箱毛重')matched=matched||(/gross weight/.test(x)&&!/total/.test(x));
     if(k==='总毛重')matched=matched||/total gross weight/.test(x);
